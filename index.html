@@ -327,6 +327,10 @@
                             <button type="button" onclick="selectCustomSugar('Medium Sugar')" data-sugar="Medium Sugar" class="sugar-opt-btn py-2 rounded-xl border-2 border-coffee-900 bg-amber-50 text-[11px] font-extrabold cursor-pointer">100%</button>
                             <button type="button" onclick="selectCustomSugar('Extra Sweet')" data-sugar="Extra Sweet" class="sugar-opt-btn py-2 rounded-xl border border-stone-200 text-[11px] font-bold cursor-pointer">120%</button>
                         </div>
+                        <div id="cust-addons-section" class="hidden space-y-2">
+                            <p class="text-[11px] font-extrabold uppercase text-stone-500">Add-ons / Extras</p>
+                            <div id="cust-addons-list" class="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto"></div>
+                        </div>
                         <div class="flex items-center gap-3">
                             <div class="flex items-center bg-stone-100 rounded-2xl p-1 border border-stone-200">
                                 <button type="button" onclick="adjustCustomQty(-1)" class="w-9 h-9 rounded-xl bg-white font-black cursor-pointer">-</button>
@@ -573,6 +577,10 @@
                         </div>
                     </div>
                     <input id="admin-item-image-url" type="url" placeholder="Image URL (optional)" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs">
+                    <div>
+                        <label class="block text-[10px] font-extrabold text-stone-500 mb-1">Add-ons (e.g. Extra Shot: 15, Caramel: 10)</label>
+                        <textarea id="admin-item-addons" rows="2" placeholder="Name: Price, Name: Price" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold"></textarea>
+                    </div>
                     <button type="button" id="admin-save-item-btn" onclick="addNewMenuItem()" class="w-full py-3 rounded-2xl bg-coffee-900 text-white text-xs font-extrabold cursor-pointer">Save Item</button>
                 </div>
                 <div class="lg:col-span-2 bg-white p-5 rounded-3xl border border-stone-200 space-y-3">
@@ -700,7 +708,7 @@
         let lastWriteAt = 0;
         let splashShown = false;
         let tempTable = 1, tempGuests = 2;
-        let customItem = null, customExtra = 0, customSize = 'Regular', customSugar = 'Medium Sugar', customQty = 1;
+        let customItem = null, customExtra = 0, customSize = 'Regular', customSugar = 'Medium Sugar', customQty = 1, customSelectedAddons = [];
         let waiterDraft = {};
 
         function escapeHtml(s) {
@@ -935,8 +943,11 @@
             const s = appState.staff.find((x) => String(x.username || '').toLowerCase() === u && x.password === p);
             if (!s) return showAuthMsg('Invalid credentials.');
             if (!s.approved) return showAuthMsg('Pending admin approval.');
-            appState.activeStaff = { id: s.id, name: s.name, username: s.username, role: s.role, shiftStartedAt: new Date().toISOString() };
+            const nowIso = new Date().toISOString();
+            appState.staff = appState.staff.map((x) => x.id === s.id ? { ...x, currentShiftStartedAt: nowIso, todayOrders: 0, ordersDate: getTodayDateKey() } : x);
+            appState.activeStaff = { id: s.id, name: s.name, username: s.username, role: s.role, shiftStartedAt: nowIso };
             persistSession();
+            saveState();
             navigateToRoute(dest === 'auto' ? (s.role === 'barista' ? 'orders' : 'waiter') : dest);
         };
         window.handleStaffRegister = async function() {
@@ -1113,7 +1124,7 @@
         }
         window.openDrinkCustomizer = function(id) {
             customItem = appState.menuItems.find((m) => m.id === id); if (!customItem) return;
-            customSize = 'Regular'; customSugar = 'Medium Sugar'; customQty = 1;
+            customSize = 'Regular'; customSugar = 'Medium Sugar'; customQty = 1; customSelectedAddons = [];
             document.getElementById('cust-modal-img').src = customItem.image || 'https://placehold.co/600x400/2c1d13/fcd34d?text=Cafe';
             document.getElementById('cust-modal-cat').textContent = customItem.category || 'Drink';
             document.getElementById('cust-modal-title').textContent = customItem.name;
@@ -1121,8 +1132,37 @@
             document.getElementById('cust-price-regular').textContent = `${getItemSizePrice(customItem, 'Regular')} EGP`;
             document.getElementById('cust-price-medium').textContent = `${getItemSizePrice(customItem, 'Medium')} EGP`;
             document.getElementById('cust-price-large').textContent = `${getItemSizePrice(customItem, 'Large')} EGP`;
+            renderCustAddons();
             selectCustomSize('Regular'); selectCustomSugar('Medium Sugar');
             document.getElementById('drink-customizer-modal').classList.remove('hidden');
+        };
+        function getCustomUnitTotal() {
+            const addonsTotal = customSelectedAddons.reduce((s, a) => s + (Number(a.price) || 0), 0);
+            return getItemSizePrice(customItem, customSize) + addonsTotal;
+        }
+        function updateCustModalPrice() {
+            document.getElementById('cust-modal-price').textContent = `${getCustomUnitTotal() * customQty} EGP`;
+        }
+        function renderCustAddons() {
+            const addons = Array.isArray(customItem?.addons) ? customItem.addons : [];
+            const sec = document.getElementById('cust-addons-section');
+            const list = document.getElementById('cust-addons-list');
+            if (!addons.length) { sec?.classList.add('hidden'); return; }
+            sec?.classList.remove('hidden');
+            list.innerHTML = addons.map((a, idx) => {
+                const selected = customSelectedAddons.some((x) => x.name === a.name);
+                return `<button type="button" onclick="toggleCustomAddon(${idx})" class="p-2 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-1 cursor-pointer ${selected ? 'border-2 border-coffee-900 bg-amber-50 text-coffee-950 font-extrabold' : 'border-stone-200 text-stone-700'}">
+                    <span class="truncate">${escapeHtml(a.name)}</span>
+                    <span class="text-amber-800 shrink-0">+${Number(a.price) || 0}</span>
+                </button>`;
+            }).join('');
+        }
+        window.toggleCustomAddon = function(idx) {
+            const addons = Array.isArray(customItem?.addons) ? customItem.addons : [];
+            const a = addons[idx]; if (!a) return;
+            const exists = customSelectedAddons.some((x) => x.name === a.name);
+            customSelectedAddons = exists ? customSelectedAddons.filter((x) => x.name !== a.name) : [...customSelectedAddons, a];
+            renderCustAddons(); updateCustModalPrice();
         };
         window.closeDrinkCustomizer = function() { document.getElementById('drink-customizer-modal').classList.add('hidden'); };
         window.selectCustomSize = function(s) {
@@ -1132,7 +1172,7 @@
             document.getElementById('cust-size-regular').className = s === 'Regular' ? activeCls : idleCls;
             document.getElementById('cust-size-medium').className = s === 'Medium' ? activeCls : idleCls;
             document.getElementById('cust-size-large').className = s === 'Large' ? activeCls : idleCls;
-            document.getElementById('cust-modal-price').textContent = `${getItemSizePrice(customItem, customSize) * customQty} EGP`;
+            updateCustModalPrice();
         };
         window.selectCustomSugar = function(sg) {
             customSugar = sg;
@@ -1141,12 +1181,13 @@
         window.adjustCustomQty = function(d) {
             customQty = Math.min(20, Math.max(1, customQty + d));
             document.getElementById('cust-modal-qty').textContent = String(customQty);
-            document.getElementById('cust-modal-price').textContent = `${getItemSizePrice(customItem, customSize) * customQty} EGP`;
+            updateCustModalPrice();
         };
         window.confirmAddCustomizedItem = async function() {
             const k = String(appState.customerSession.tableNumber);
             if (!appState.customerCarts[k]) appState.customerCarts[k] = { items: [] };
-            appState.customerCarts[k].items.push({ cartItemId: `ci_${Date.now()}`, name: customItem.name, size: customSize, sugar: customSugar, price: getItemSizePrice(customItem, customSize), qty: customQty });
+            const addonsNote = customSelectedAddons.map((a) => a.name).join(', ');
+            appState.customerCarts[k].items.push({ cartItemId: `ci_${Date.now()}`, name: customItem.name, size: customSize, sugar: customSugar, addons: [...customSelectedAddons], addonsText: addonsNote, price: getCustomUnitTotal(), qty: customQty });
             closeDrinkCustomizer(); renderFloatingCart(); showToast('Added to cart', 'success'); await saveState();
         };
         function getCart() { return appState.customerCarts[String(appState.customerSession.tableNumber)]?.items || []; }
@@ -1160,7 +1201,7 @@
         window.openCartDrawer = function() {
             const items = getCart();
             document.getElementById('cart-drawer-total').textContent = `${items.reduce((s, i) => s + i.price * i.qty, 0)} EGP`;
-            document.getElementById('cart-items-container').innerHTML = items.map((i) => `<div class="flex justify-between items-center p-3 rounded-2xl border bg-white text-xs"><div><p class="font-black">${escapeHtml(i.name)} x${i.qty}</p><p class="text-stone-500">${escapeHtml(i.size)} • ${escapeHtml(i.sugar)}</p></div><button type="button" onclick="removeCartItem('${escapeHtml(i.cartItemId)}')" class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><i class="fa-solid fa-trash"></i></button></div>`).join('');
+            document.getElementById('cart-items-container').innerHTML = items.map((i) => `<div class="flex justify-between items-center p-3 rounded-2xl border bg-white text-xs"><div><p class="font-black">${escapeHtml(i.name)} x${i.qty}</p><p class="text-stone-500">${escapeHtml(i.size)} • ${escapeHtml(i.sugar)}${i.addonsText ? ' • +' + escapeHtml(i.addonsText) : ''}</p></div><button type="button" onclick="removeCartItem('${escapeHtml(i.cartItemId)}')" class="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"><i class="fa-solid fa-trash"></i></button></div>`).join('');
             document.getElementById('cart-drawer-modal').classList.remove('hidden');
         };
         window.closeCartDrawer = function() { document.getElementById('cart-drawer-modal').classList.add('hidden'); };
@@ -1342,7 +1383,7 @@
             document.getElementById('kds-orders-grid').innerHTML = active.map((o) => `
                 <div class="bg-white rounded-3xl p-5 border-2 border-amber-300 space-y-3 text-xs">
                     <div class="flex justify-between font-black text-base"><span>Table ${o.tableNumber}</span><span>#${o.id.slice(-5)}</span></div>
-                    <ul class="space-y-1 font-bold">${o.items.map((i) => `<li>${escapeHtml(i.name)} (${escapeHtml(i.size || '')}) × ${i.qty}</li>`).join('')}</ul>
+                    <ul class="space-y-1 font-bold">${o.items.map((i) => `<li>${escapeHtml(i.name)} (${escapeHtml(i.size || '')}) × ${i.qty}${i.addonsText ? ` <span class="text-amber-700 font-semibold">[+${escapeHtml(i.addonsText)}]</span>` : ''}</li>`).join('')}</ul>
                     <button type="button" onclick="markOrderReady('${o.id}')" class="w-full py-3 rounded-2xl bg-emerald-600 text-white font-extrabold cursor-pointer">Order Ready</button>
                 </div>
             `).join('') || `<div class="col-span-full bg-white rounded-3xl p-10 text-center text-stone-500 font-bold border">All caught up!</div>`;
@@ -1387,7 +1428,13 @@
             document.getElementById('admin-reports-count').textContent = `${reps.length} Reports`;
             document.getElementById('admin-shift-reports-list').innerHTML = reps.map((r) => `
                 <div class="p-4 rounded-2xl border bg-stone-50 space-y-1.5 text-xs">
-                    <div class="flex justify-between font-black"><span>${escapeHtml(r.staffName)} (${escapeHtml(r.role)})</span><span class="text-emerald-700">${Number(r.totalAmount) || 0} EGP</span></div>
+                    <div class="flex justify-between items-center gap-2 font-black">
+                        <span>${escapeHtml(r.staffName)} (${escapeHtml(r.role)})</span>
+                        <div class="flex items-center gap-2">
+                            <span class="text-emerald-700">${Number(r.totalAmount) || 0} EGP</span>
+                            <button type="button" onclick="deleteShiftReport('${escapeHtml(r.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 cursor-pointer" title="Delete Report"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    </div>
                     <p class="text-[11px] text-stone-500 font-bold">${escapeHtml(r.date || '')} • ${r.ordersCount || 0} order(s)</p>
                 </div>
             `).join('') || `<p class="text-xs text-stone-500">No shift reports yet.</p>`;
@@ -1395,15 +1442,13 @@
             document.getElementById('set-cafe-sub').value = appState.cafeSubtitle || '';
             document.getElementById('set-total-tables').value = appState.totalTables || 12;
             document.getElementById('set-admin-pass').value = appState.adminPassword || '';
-            renderQrBox();
         }
-        window.switchAdminTab = function(t) {
-            ['menu', 'staff', 'qr', 'settings'].forEach((k) => {
-                document.getElementById(`admin-panel-${k}`).classList.toggle('hidden', k !== t);
-                document.getElementById(`admin-tab-${k}`).className = k === t ? 'px-4 py-2.5 rounded-xl text-xs font-extrabold bg-coffee-900 text-white cursor-pointer' : 'px-4 py-2.5 rounded-xl text-xs font-extrabold text-stone-600 cursor-pointer';
-            });
-            if (t === 'qr') renderQrBox();
-        };
+        function parseAddonsInput(raw) {
+            return String(raw || '').split(/[\n,]+/).map((part) => part.trim()).filter(Boolean).map((part) => {
+                const [name, priceStr] = part.split(':').map((s) => s.trim());
+                return name ? { name, price: Math.max(0, Number(priceStr) || 0) } : null;
+            }).filter(Boolean);
+        }
         window.addNewMenuItem = async function() {
             const editId = document.getElementById('admin-item-edit-id').value.trim();
             const name = document.getElementById('admin-item-name').value.trim();
@@ -1412,12 +1457,13 @@
             const priceLarge = Number(document.getElementById('admin-item-price-large').value) || 0;
             const category = document.getElementById('admin-item-category').value;
             const image = document.getElementById('admin-item-image-url').value.trim();
+            const addons = parseAddonsInput(document.getElementById('admin-item-addons')?.value || '');
             if (!name || !(price > 0)) return showToast('Enter item name and Regular price', 'error');
             if (editId) {
-                appState.menuItems = appState.menuItems.map((m) => m.id === editId ? { ...m, name, price, priceMedium, priceLarge, category, image } : m);
+                appState.menuItems = appState.menuItems.map((m) => m.id === editId ? { ...m, name, price, priceMedium, priceLarge, category, image, addons } : m);
                 showToast('Item updated!', 'success');
             } else {
-                appState.menuItems.push({ id: `m_${Date.now()}`, name, price, priceMedium, priceLarge, category, image, available: true });
+                appState.menuItems.push({ id: `m_${Date.now()}`, name, price, priceMedium, priceLarge, category, image, addons, available: true });
                 showToast('Item added!', 'success');
             }
             cancelEditMenuItem();
@@ -1432,6 +1478,7 @@
             document.getElementById('admin-item-price-medium').value = m.priceMedium || '';
             document.getElementById('admin-item-price-large').value = m.priceLarge || '';
             document.getElementById('admin-item-image-url').value = m.image || '';
+            document.getElementById('admin-item-addons').value = Array.isArray(m.addons) ? m.addons.map((a) => `${a.name}: ${a.price}`).join(', ') : '';
             document.getElementById('admin-menu-form-title').textContent = 'Edit Menu Item';
             document.getElementById('admin-save-item-btn').textContent = 'Update Item';
             document.getElementById('admin-cancel-edit-btn').classList.remove('hidden');
@@ -1449,13 +1496,15 @@
             document.getElementById('admin-item-price-medium').value = '';
             document.getElementById('admin-item-price-large').value = '';
             document.getElementById('admin-item-image-url').value = '';
+            document.getElementById('admin-item-addons').value = '';
             document.getElementById('admin-menu-form-title').textContent = 'Add Menu Item';
             document.getElementById('admin-save-item-btn').textContent = 'Save Item';
             document.getElementById('admin-cancel-edit-btn').classList.add('hidden');
         };
         window.deleteMenuItem = async function(id) { appState.menuItems = appState.menuItems.filter((m) => m.id !== id); await saveState(); renderAdminView(); };
         window.approveStaff = async function(id) { appState.staff = appState.staff.map((s) => s.id === id ? { ...s, approved: true } : s); await saveState(); renderAdminView(); };
-        window.removeStaff = async function(id) { appState.staff = appState.staff.filter((s) => s.id !== id); await saveState(); renderAdminView(); };
+        window.removeStaff = async function(id) { appState.staff = appState.staff.filter((s) => s.id !== id); await saveState(); renderAdminView(); showToast('Staff removed', 'success'); };
+        window.deleteShiftReport = async function(id) { appState.shiftReports = appState.shiftReports.filter((r) => r.id !== id); await saveState(); renderAdminView(); showToast('Report deleted', 'success'); };
         function renderQrBox() {
             const box = document.getElementById('unified-qr-box'); if (!box || typeof QRCode === 'undefined') return;
             box.innerHTML = ''; new QRCode(box, { text: `${location.origin}${location.pathname}#menu`, width: 170, height: 170 });
