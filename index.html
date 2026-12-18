@@ -104,8 +104,9 @@
                 <div id="active-staff-badge" class="hidden items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-1.5 rounded-xl text-xs font-bold">
                     <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span id="active-staff-name">Staff</span>
-                    <button onclick="logoutStaffShift()" class="ms-1 text-rose-600 hover:text-rose-800 cursor-pointer" title="End Shift">
+                    <button onclick="logoutStaffShift()" class="ms-1 px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-extrabold cursor-pointer flex items-center gap-1" title="End Shift">
                         <i class="fa-solid fa-right-from-bracket"></i>
+                        <span class="hidden sm:inline" id="lbl-end-shift-btn">End Shift</span>
                     </button>
                 </div>
 
@@ -667,6 +668,29 @@
         <!-- 4. WAITER FLOOR & BILLING VIEW (#waiter)                  -->
         <!-- ========================================================= -->
         <section id="view-waiter" class="hidden space-y-6">
+            <!-- Waiter Shift Counter Bar -->
+            <div id="waiter-shift-bar" class="hidden bg-white rounded-3xl p-4 sm:p-5 border border-emerald-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-lg font-black">
+                        <i class="fa-solid fa-user-clock"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-stone-500" id="lbl-waiter-shift-title">Active Waiter Shift</p>
+                        <h3 id="waiter-shift-staff-name" class="text-sm sm:text-base font-black text-coffee-950">Waiter</h3>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <div class="px-4 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-center">
+                        <span class="block text-[10px] font-bold text-amber-800 uppercase" id="lbl-waiter-orders-today">Orders Today</span>
+                        <span id="waiter-today-orders-count" class="text-lg font-black text-coffee-950">0</span>
+                    </div>
+                    <button onclick="logoutStaffShift()" class="px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                        <span id="lbl-waiter-end-shift">End Shift</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- Live Customer Requests & Bill Alerts Center -->
             <div id="waiter-calls-section" class="hidden bg-gradient-to-r from-rose-50 via-amber-50 to-rose-50 border-2 border-rose-300 rounded-3xl p-5 shadow-md">
                 <div class="flex items-center justify-between mb-3.5">
@@ -746,6 +770,29 @@
         <!-- 5. BAR & KITCHEN DISPLAY SYSTEM (#orders)                 -->
         <!-- ========================================================= -->
         <section id="view-orders" class="hidden space-y-6">
+            <!-- Barista Shift Counter Bar -->
+            <div id="barista-shift-bar" class="hidden bg-white rounded-3xl p-4 sm:p-5 border border-emerald-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center text-lg font-black">
+                        <i class="fa-solid fa-mug-hot"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-stone-500" id="lbl-barista-shift-title">Active Barista Shift</p>
+                        <h3 id="barista-shift-staff-name" class="text-sm sm:text-base font-black text-coffee-950">Barista</h3>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <div class="px-4 py-2 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                        <span class="block text-[10px] font-bold text-emerald-800 uppercase" id="lbl-barista-orders-today">Orders Today</span>
+                        <span id="barista-today-orders-count" class="text-lg font-black text-emerald-900">0</span>
+                    </div>
+                    <button onclick="logoutStaffShift()" class="px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                        <span id="lbl-barista-end-shift">End Shift</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- Batch Aggregator Bar -->
             <div class="bg-coffee-950 text-white rounded-3xl p-5 shadow-lg">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1049,6 +1096,53 @@
         // =========================================================
         // 2. APPLICATION STATE & CLOUD SYNC ENGINE
         // =========================================================
+        function loadSavedSession() {
+            try {
+                const raw = sessionStorage.getItem(`yc_session_${WORKSPACE_ID}`);
+                return raw ? JSON.parse(raw) : {};
+            } catch {
+                return {};
+            }
+        }
+
+        function persistSession() {
+            try {
+                sessionStorage.setItem(`yc_session_${WORKSPACE_ID}`, JSON.stringify({
+                    activeStaff: appState.activeStaff,
+                    adminAuthenticated: appState.adminAuthenticated,
+                    superAdminAuthenticated: appState.superAdminAuthenticated
+                }));
+            } catch {}
+        }
+
+        function getTodayDateKey() {
+            return new Date().toISOString().slice(0, 10);
+        }
+
+        function getStaffTodayOrderCount(staffId) {
+            const staffObj = appState.staff.find((s) => s.id === staffId);
+            if (!staffObj) return 0;
+            const today = getTodayDateKey();
+            if (staffObj.ordersDate !== today) return 0;
+            return Number(staffObj.todayOrders) || 0;
+        }
+
+        function incrementStaffTodayOrders(staffId) {
+            if (!staffId) return;
+            const today = getTodayDateKey();
+            appState.staff = appState.staff.map((s) => {
+                if (s.id !== staffId) return s;
+                const current = s.ordersDate === today ? (Number(s.todayOrders) || 0) : 0;
+                return {
+                    ...s,
+                    ordersDate: today,
+                    todayOrders: current + 1
+                };
+            });
+        }
+
+        const savedSession = loadSavedSession();
+
         const appState = {
             lang: 'en',
             currentRoute: 'portal',
@@ -1066,9 +1160,9 @@
             invoices: [],
             serviceCalls: [],
             customerCarts: {},
-            activeStaff: null,
-            adminAuthenticated: false,
-            superAdminAuthenticated: false,
+            activeStaff: savedSession.activeStaff || null,
+            adminAuthenticated: Boolean(savedSession.adminAuthenticated),
+            superAdminAuthenticated: Boolean(savedSession.superAdminAuthenticated),
             customerSession: {
                 name: '',
                 tableNumber: 1,
@@ -1605,6 +1699,7 @@
             if (msg) msg.classList.add('hidden');
             if (input) input.value = '';
             appState.superAdminAuthenticated = true;
+            persistSession();
             renderSuperAdminView();
         };
 
@@ -1908,6 +2003,7 @@
                 targetRoute = destPref;
             }
 
+            persistSession();
             navigateToRoute(targetRoute);
         };
 
@@ -1961,12 +2057,21 @@
 
             appState.adminAuthenticated = true;
             if (passInput) passInput.value = '';
+            persistSession();
             navigateToRoute('admin');
         };
 
         window.logoutStaffShift = function() {
+            if (appState.activeStaff) {
+                const count = getStaffTodayOrderCount(appState.activeStaff.id);
+                const msg = appState.lang === 'ar'
+                    ? `تم إنهاء الوردية! إجمالي أوردراتك اليوم: ${count}`
+                    : `Shift ended! Your orders today: ${count}`;
+                showToast(msg, 'success');
+            }
             appState.activeStaff = null;
             appState.adminAuthenticated = false;
+            persistSession();
             navigateToRoute('portal');
         };
 
@@ -2379,6 +2484,16 @@
         let waiterDraftItems = {};
 
         function renderWaiterView() {
+            const shiftBar = document.getElementById('waiter-shift-bar');
+            if (shiftBar) {
+                if (appState.activeStaff) {
+                    shiftBar.classList.remove('hidden');
+                    document.getElementById('waiter-shift-staff-name').textContent = `${appState.activeStaff.name} (${appState.activeStaff.role})`;
+                    document.getElementById('waiter-today-orders-count').textContent = String(getStaffTodayOrderCount(appState.activeStaff.id));
+                } else {
+                    shiftBar.classList.add('hidden');
+                }
+            }
             renderWaiterCalls();
             renderWaiterTablesGrid();
             if (appState.selectedWaiterTable) {
@@ -2515,6 +2630,9 @@
 
         window.markOrderServed = async function(orderId) {
             appState.orders = appState.orders.map((o) => o.id === orderId ? { ...o, status: 'served' } : o);
+            if (appState.activeStaff) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
             await saveState(true);
             renderWaiterView();
         };
@@ -2593,7 +2711,11 @@
                 createdAt: new Date().toISOString()
             };
             appState.orders.push(orderObj);
+            if (appState.activeStaff) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
             await pushAtomicCloudRequest('orders', orderObj);
+            await saveState(true);
             closeWaiterQuickOrderModal();
             renderWaiterView();
             renderOrdersView();
@@ -2669,6 +2791,17 @@
         // 9. BAR / KITCHEN DISPLAY (#orders)
         // =========================================================
         function renderOrdersView() {
+            const shiftBar = document.getElementById('barista-shift-bar');
+            if (shiftBar) {
+                if (appState.activeStaff) {
+                    shiftBar.classList.remove('hidden');
+                    document.getElementById('barista-shift-staff-name').textContent = `${appState.activeStaff.name} (${appState.activeStaff.role})`;
+                    document.getElementById('barista-today-orders-count').textContent = String(getStaffTodayOrderCount(appState.activeStaff.id));
+                } else {
+                    shiftBar.classList.add('hidden');
+                }
+            }
+
             const activeOrders = appState.orders.filter((o) => o.status === 'preparing');
             const countBadge = document.getElementById('kds-active-count');
             if (countBadge) countBadge.textContent = `${activeOrders.length} Active Orders`;
@@ -2723,6 +2856,9 @@
 
         window.markOrderReady = async function(orderId) {
             appState.orders = appState.orders.map((o) => o.id === orderId ? { ...o, status: 'ready' } : o);
+            if (appState.activeStaff) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
             await saveState(true);
             renderOrdersView();
             showToast('Order marked as ready', 'success');
@@ -2911,7 +3047,7 @@
                     <div class="flex items-center justify-between gap-3 p-3 rounded-2xl border border-stone-200 bg-stone-50/60">
                         <div>
                             <p class="text-xs font-black text-coffee-950">${escapeHtml(s.name)} (@${escapeHtml(s.username)})</p>
-                            <p class="text-[11px] font-bold text-stone-500 uppercase">${escapeHtml(s.role)} • Sales: ${Number(s.salesTotal) || 0} EGP</p>
+                            <p class="text-[11px] font-bold text-stone-500 uppercase">${escapeHtml(s.role)} • Today Orders: ${getStaffTodayOrderCount(s.id)} • Sales: ${Number(s.salesTotal) || 0} EGP</p>
                         </div>
                         <button onclick="removeStaffMember('${escapeHtml(s.id)}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer"><i class="fa-solid fa-trash"></i></button>
                     </div>
