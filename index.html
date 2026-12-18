@@ -1416,6 +1416,12 @@
             document.getElementById('admin-menu-form-title').textContent = 'Edit Menu Item';
             document.getElementById('admin-save-item-btn').textContent = 'Update Item';
             document.getElementById('admin-cancel-edit-btn').classList.remove('hidden');
+            const nameInput = document.getElementById('admin-item-name');
+            if (nameInput) {
+                nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setTimeout(() => nameInput.focus(), 200);
+            }
+            showToast(`Editing: ${m.name}`, 'info');
         };
         window.cancelEditMenuItem = function() {
             document.getElementById('admin-item-edit-id').value = '';
