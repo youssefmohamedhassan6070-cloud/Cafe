@@ -2553,6 +2553,414 @@
             }
         };
 
+        function renderSelectedWaiterTablePanel() {
+            const panel = document.getElementById('waiter-table-panel');
+            const titleEl = document.getElementById('waiter-selected-table-title');
+            const metaEl = document.getElementById('waiter-selected-table-meta');
+            const listEl = document.getElementById('waiter-table-orders-list');
+            if (!panel || !listEl || !appState.selectedWaiterTable) return;
+
+            const tNum = Number(appState.selectedWaiterTable);
+            panel.classList.remove('hidden');
+            const tableOrders = appState.orders.filter((o) => Number(o.tableNumber) === tNum && o.status !== 'billed');
+            const tableTotal = tableOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+
+            if (titleEl) titleEl.textContent = appState.lang === 'ar' ? `طاولة ${tNum}` : `Table ${tNum}`;
+            if (metaEl) metaEl.textContent = appState.lang === 'ar'
+                ? `${tableOrders.length} طلبات نشطة • الإجمالي: ${tableTotal} ج.م`
+                : `${tableOrders.length} active order(s) • Total: ${tableTotal} EGP`;
+
+            if (!tableOrders.length) {
+                listEl.innerHTML = `<p class="text-xs text-stone-500 col-span-full py-4">${appState.lang === 'ar' ? 'لا توجد طلبات نشطة لهذه الطاولة حالياً.' : 'No active orders for this table.'}</p>`;
+                return;
+            }
+
+            listEl.innerHTML = tableOrders.map((o) => {
+                const statusBadge = o.status === 'ready'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : o.status === 'served'
+                        ? 'bg-stone-200 text-stone-700'
+                        : 'bg-amber-100 text-amber-900';
+                return `
+                    <div class="p-4 rounded-2xl border border-stone-200 bg-stone-50/70 space-y-2.5">
+                        <div class="flex items-center justify-between text-xs font-black">
+                            <span>#${escapeHtml(String(o.id).slice(-5))}</span>
+                            <span class="px-2.5 py-0.5 rounded-full ${statusBadge}">${escapeHtml(String(o.status || 'preparing').toUpperCase())}</span>
+                        </div>
+                        <ul class="text-xs text-stone-700 space-y-1">
+                            ${(o.items || []).map((i) => `<li class="flex justify-between"><span>${escapeHtml(i.name)} <strong class="text-amber-800">x${Number(i.qty) || 1}</strong> ${i.size ? `(${escapeHtml(i.size)})` : ''}</span><span class="font-bold">${(Number(i.price) || 0) * (Number(i.qty) || 1)} EGP</span></li>`).join('')}
+                        </ul>
+                        ${o.notes ? `<p class="text-[11px] bg-amber-50 text-amber-900 p-2 rounded-xl font-bold">Note: ${escapeHtml(o.notes)}</p>` : ''}
+                        <div class="flex items-center justify-between pt-2 border-t border-stone-200/80">
+                            <span class="text-xs font-black text-coffee-950">${Number(o.total) || 0} EGP</span>
+                            ${o.status === 'ready'
+                                ? `<button onclick="markOrderServed('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">${appState.lang === 'ar' ? 'تم التقديم' : 'Mark Served'}</button>`
+                                : `<span class="text-[11px] font-bold text-stone-400">${o.status === 'served' ? (appState.lang === 'ar' ? 'تم التقديم' : 'Served') : (appState.lang === 'ar' ? 'جاري التحضير' : 'Preparing')}</span>`
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.markOrderServed = async function(orderId) {
+            appState.orders = appState.orders.map((o) =>
+                o.id === orderId ? { ...o, status: 'served', servedAt: new Date().toISOString() } : o
+            );
+            if (appState.activeStaff?.id) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
+            await saveState(true);
+            renderWaiterView();
+            showToast(appState.lang === 'ar' ? 'تم تقديم الطلب' : 'Order marked as served!', 'success');
+        };
+
+        window.openWaiterQuickOrderModal = function() {
+            const tNum = Number(appState.selectedWaiterTable) || 1;
+            waiterDraftItems = {};
+            const labelEl = document.getElementById('waiter-modal-table-label');
+            if (labelEl) labelEl.textContent = appState.lang === 'ar' ? `طلب جديد - طاولة ${tNum}` : `New Order - Table ${tNum}`;
+            renderWaiterModalMenu();
+            updateWaiterDraftTotal();
+            document.getElementById('waiter-order-modal')?.classList.remove('hidden');
+        };
+
+        window.closeWaiterQuickOrderModal = function() {
+            document.getElementById('waiter-order-modal')?.classList.add('hidden');
+            waiterDraftItems = {};
+        };
+
+        function renderWaiterModalMenu() {
+            const listEl = document.getElementById('waiter-modal-menu-list');
+            if (!listEl) return;
+            const items = appState.menuItems.filter((m) => m.available !== false);
+            if (!items.length) {
+                listEl.innerHTML = `<p class="text-xs text-stone-500 col-span-full text-center py-6">No available menu items.</p>`;
+                return;
+            }
+            listEl.innerHTML = items.map((m) => {
+                const qty = Number(waiterDraftItems[m.id] || 0);
+                return `
+                    <div class="flex items-center justify-between gap-2 p-3 rounded-2xl border border-stone-200 bg-stone-50/70">
+                        <div class="min-w-0">
+                            <p class="text-xs font-black text-coffee-950 truncate">${escapeHtml(m.name)}</p>
+                            <p class="text-[11px] font-bold text-amber-800">${Number(m.price) || 0} EGP</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onclick="adjustWaiterDraftQty('${escapeHtml(m.id)}', -1)" class="w-7 h-7 rounded-lg bg-white border border-stone-300 font-black text-xs cursor-pointer">-</button>
+                            <span id="wdraft-qty-${escapeHtml(m.id)}" class="w-6 text-center text-xs font-black">${qty}</span>
+                            <button type="button" onclick="adjustWaiterDraftQty('${escapeHtml(m.id)}', 1)" class="w-7 h-7 rounded-lg bg-coffee-900 text-amber-300 font-black text-xs cursor-pointer">+</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.adjustWaiterDraftQty = function(itemId, delta) {
+            const next = Math.max(0, (Number(waiterDraftItems[itemId]) || 0) + delta);
+            if (next === 0) delete waiterDraftItems[itemId];
+            else waiterDraftItems[itemId] = next;
+            const qtyEl = document.getElementById(`wdraft-qty-${itemId}`);
+            if (qtyEl) qtyEl.textContent = String(next);
+            updateWaiterDraftTotal();
+        };
+
+        function updateWaiterDraftTotal() {
+            let total = 0;
+            for (const [id, qty] of Object.entries(waiterDraftItems)) {
+                const item = appState.menuItems.find((m) => m.id === id);
+                if (item) total += (Number(item.price) || 0) * Number(qty);
+            }
+            const amtEl = document.getElementById('waiter-draft-amount');
+            if (amtEl) amtEl.textContent = `${total} EGP`;
+        }
+
+        window.submitWaiterQuickOrder = async function() {
+            const tNum = Number(appState.selectedWaiterTable) || 1;
+            const orderItems = [];
+            let total = 0;
+            for (const [id, qty] of Object.entries(waiterDraftItems)) {
+                const item = appState.menuItems.find((m) => m.id === id);
+                if (!item || qty <= 0) continue;
+                const price = Number(item.price) || 0;
+                total += price * qty;
+                orderItems.push({
+                    menuItemId: item.id,
+                    name: item.name,
+                    size: 'Regular',
+                    sugar: 'Medium Sugar',
+                    price,
+                    qty
+                });
+            }
+            if (!orderItems.length) {
+                showToast('Select at least one item', 'error');
+                return;
+            }
+
+            const orderObj = {
+                id: `ord_${Date.now()}`,
+                tableNumber: tNum,
+                customerName: '',
+                guests: 2,
+                items: orderItems,
+                notes: '',
+                total,
+                status: 'preparing',
+                takenBy: appState.activeStaff?.name || 'Waiter',
+                createdAt: new Date().toISOString()
+            };
+
+            appState.orders.push(orderObj);
+            if (appState.activeStaff?.id) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
+            await saveState(true);
+            closeWaiterQuickOrderModal();
+            renderWaiterView();
+            renderOrdersView();
+            showToast('Order sent to bar!', 'success');
+        };
+
+        window.closeAndPrintTableBill = async function() {
+            const tNum = Number(appState.selectedWaiterTable);
+            if (!tNum) return;
+            const tableOrders = appState.orders.filter((o) => Number(o.tableNumber) === tNum && o.status !== 'billed');
+            if (!tableOrders.length) {
+                showToast('No active orders to bill', 'error');
+                return;
+            }
+
+            const total = tableOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+            const allItems = tableOrders.flatMap((o) => o.items || []);
+            const invObj = {
+                id: `inv_${Date.now()}`,
+                tableNumber: tNum,
+                items: allItems,
+                total,
+                closedBy: appState.activeStaff?.name || 'Staff',
+                createdAt: new Date().toISOString()
+            };
+
+            appState.invoices.push(invObj);
+            appState.orders = appState.orders.map((o) =>
+                Number(o.tableNumber) === tNum && o.status !== 'billed' ? { ...o, status: 'billed' } : o
+            );
+            appState.serviceCalls = appState.serviceCalls.map((c) =>
+                Number(c.tableNumber) === tNum && c.type === 'bill' ? { ...c, status: 'closed' } : c
+            );
+
+            if (appState.activeStaff?.id) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+                appState.staff = appState.staff.map((s) =>
+                    s.id === appState.activeStaff.id ? { ...s, salesTotal: (Number(s.salesTotal) || 0) + total } : s
+                );
+            }
+
+            await saveState(true);
+
+            const area = document.getElementById('print-area');
+            if (area) {
+                area.innerHTML = `
+                    <div style="font-family:sans-serif;max-width:320px;margin:0 auto;padding:16px;text-align:center;">
+                        <h2 style="margin:0;">${escapeHtml(appState.cafeName || 'Cafe Receipt')}</h2>
+                        <p style="font-size:12px;color:#555;margin:4px 0 12px;">Table ${tNum} • ${new Date().toLocaleString()}</p>
+                        <hr style="border:none;border-top:1px dashed #ccc;margin:8px 0;">
+                        ${allItems.map((i) => `<div style="display:flex;justify-content:space-between;font-size:12px;margin:4px 0;"><span>${escapeHtml(i.name)} x${Number(i.qty) || 1}</span><strong>${(Number(i.price) || 0) * (Number(i.qty) || 1)} EGP</strong></div>`).join('')}
+                        <hr style="border:none;border-top:1px dashed #ccc;margin:8px 0;">
+                        <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:900;"><span>TOTAL</span><span>${total} EGP</span></div>
+                        <p style="font-size:11px;color:#777;margin-top:16px;">Powered by Y Creation</p>
+                    </div>
+                `;
+                area.classList.remove('hidden');
+                setTimeout(() => {
+                    window.print();
+                    area.classList.add('hidden');
+                }, 150);
+            }
+
+            renderWaiterView();
+            showToast(`Bill closed: ${total} EGP`, 'success');
+        };
+
+        // =========================================================
+        // 9. BAR & KITCHEN DISPLAY SYSTEM (#orders)
+        // =========================================================
+        function renderOrdersView() {
+            const shiftBar = document.getElementById('barista-shift-bar');
+            if (shiftBar) {
+                if (appState.activeStaff) {
+                    shiftBar.classList.remove('hidden');
+                    document.getElementById('barista-shift-staff-name').textContent = `${appState.activeStaff.name} (${appState.activeStaff.role})`;
+                    document.getElementById('barista-today-orders-count').textContent = String(getStaffTodayOrderCount(appState.activeStaff.id));
+                } else {
+                    shiftBar.classList.add('hidden');
+                }
+            }
+
+            const activeOrders = appState.orders.filter((o) => o.status === 'preparing');
+            const countEl = document.getElementById('kds-active-count');
+            if (countEl) countEl.textContent = `${activeOrders.length} Active Orders`;
+
+            // Batch summary
+            const batchEl = document.getElementById('kds-batch-items');
+            if (batchEl) {
+                const counts = {};
+                activeOrders.forEach((o) => {
+                    (o.items || []).forEach((i) => {
+                        const key = i.name || 'Item';
+                        counts[key] = (counts[key] || 0) + (Number(i.qty) || 1);
+                    });
+                });
+                const entries = Object.entries(counts);
+                batchEl.innerHTML = entries.length
+                    ? entries.map(([name, qty]) => `<span class="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/30 text-amber-200 text-xs font-extrabold">${escapeHtml(name)} × ${qty}</span>`).join('')
+                    : `<span class="text-xs text-coffee-300">No pending drinks right now.</span>`;
+            }
+
+            // Orders queue grid
+            const gridEl = document.getElementById('kds-orders-grid');
+            if (gridEl) {
+                if (!activeOrders.length) {
+                    gridEl.innerHTML = `<div class="col-span-full bg-white rounded-3xl p-10 text-center border border-stone-200 text-stone-500 text-sm font-bold">All caught up! No active orders.</div>`;
+                } else {
+                    gridEl.innerHTML = activeOrders.map((o) => {
+                        const timeStr = o.createdAt ? new Date(o.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+                        return `
+                            <div class="bg-white rounded-3xl p-5 border-2 border-amber-300 shadow-sm space-y-3">
+                                <div class="flex items-center justify-between border-b border-stone-100 pb-2.5">
+                                    <span class="text-base font-black text-coffee-950">Table ${o.tableNumber}</span>
+                                    <span class="text-xs font-bold text-stone-400">${timeStr}</span>
+                                </div>
+                                <ul class="space-y-1.5 text-xs">
+                                    ${(o.items || []).map((i) => `<li class="flex justify-between font-bold text-stone-800"><span>${escapeHtml(i.name)} <span class="text-amber-700">${escapeHtml(i.size || '')} ${escapeHtml(i.sugar || '')}</span></span><span class="font-black">x${Number(i.qty) || 1}</span></li>`).join('')}
+                                </ul>
+                                ${o.notes ? `<p class="text-[11px] font-bold bg-amber-50 text-amber-900 p-2 rounded-xl">${escapeHtml(o.notes)}</p>` : ''}
+                                <button onclick="markOrderReady('${escapeHtml(o.id)}')" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+                                    <i class="fa-solid fa-check me-1"></i>Order Ready
+                                </button>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            // Quick stock control
+            const stockEl = document.getElementById('kds-stock-list');
+            if (stockEl) {
+                stockEl.innerHTML = appState.menuItems.map((m) => {
+                    const avail = m.available !== false;
+                    return `<button onclick="toggleMenuItemAvailability('${escapeHtml(m.id)}')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${avail ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800 line-through'}">${escapeHtml(m.name)}</button>`;
+                }).join('');
+            }
+        }
+
+        window.markOrderReady = async function(orderId) {
+            appState.orders = appState.orders.map((o) =>
+                o.id === orderId ? { ...o, status: 'ready', readyAt: new Date().toISOString() } : o
+            );
+            if (appState.activeStaff?.id) {
+                incrementStaffTodayOrders(appState.activeStaff.id);
+            }
+            await saveState(true);
+            renderOrdersView();
+            showToast('Order marked READY!', 'success');
+        };
+
+        window.toggleMenuItemAvailability = async function(itemId) {
+            appState.menuItems = appState.menuItems.map((m) =>
+                m.id === itemId ? { ...m, available: m.available === false ? true : false } : m
+            );
+            await saveState(true);
+            renderOrdersView();
+        };
+
+        // =========================================================
+        // 10. ADMIN DASHBOARD (#admin)
+        // =========================================================
+        let pendingUploadedItemImg = '';
+        let pendingUploadedLogoImg = '';
+
+        function compressImageFile(file, maxWidth = 600, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = reject;
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onerror = reject;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const scale = Math.min(1, maxWidth / img.width);
+                        canvas.width = Math.round(img.width * scale);
+                        canvas.height = Math.round(img.height * scale);
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        window.handleItemImageUpload = async function(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            try {
+                pendingUploadedItemImg = await compressImageFile(file, 500, 0.7);
+                showToast('Item image ready', 'success');
+            } catch {
+                showToast('Image upload failed', 'error');
+            }
+        };
+
+        function renderAdminView() {
+            renderAdminKpis();
+            renderAdminMenuList();
+            renderAdminStaffLists();
+            renderUnifiedQrBox();
+            populateAdminSettingsForm();
+        }
+
+        function renderAdminKpis() {
+            const revenue = appState.invoices.reduce((s, inv) => s + (Number(inv.total) || 0), 0);
+            const totalOrders = appState.orders.length;
+            const activeStaff = appState.staff.filter((s) => s.approved).length;
+
+            const itemCounts = {};
+            appState.orders.forEach((o) => {
+                (o.items || []).forEach((i) => {
+                    itemCounts[i.name] = (itemCounts[i.name] || 0) + (Number(i.qty) || 1);
+                });
+            });
+            const topEntry = Object.entries(itemCounts).sort((a, b) => b[1] - a[1])[0];
+
+            const revEl = document.getElementById('kpi-total-revenue');
+            const ordEl = document.getElementById('kpi-total-orders');
+            const topEl = document.getElementById('kpi-top-item');
+            const stfEl = document.getElementById('kpi-active-staff');
+            if (revEl) revEl.textContent = `${revenue.toLocaleString()} EGP`;
+            if (ordEl) ordEl.textContent = String(totalOrders);
+            if (topEl) topEl.textContent = topEntry ? topEntry[0] : '-';
+            if (stfEl) stfEl.textContent = String(activeStaff);
+        }
+
+        window.switchAdminTab = function(tabName) {
+            const tabs = ['menu', 'staff', 'qr', 'settings'];
+            tabs.forEach((t) => {
+                const btn = document.getElementById(`admin-tab-${t}`);
+                const panel = document.getElementById(`admin-panel-${t}`);
+                const active = t === tabName;
+                if (btn) {
+                    btn.className = active
+                        ? 'px-4 py-2.5 rounded-xl text-xs font-extrabold bg-coffee-900 text-white cursor-pointer'
+                        : 'px-4 py-2.5 rounded-xl text-xs font-extrabold text-stone-600 hover:bg-stone-100 cursor-pointer';
+                }
+                if (panel) panel.classList.toggle('hidden', !active);
+            });
+            if (tabName === 'qr') renderUnifiedQrBox();
+        };
+
         window.addNewMenuItem = async function() {
             const name = document.getElementById('admin-item-name').value.trim();
             const price = Number(document.getElementById('admin-item-price').value);
