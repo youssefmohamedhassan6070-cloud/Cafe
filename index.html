@@ -1333,6 +1333,23 @@
             appState.orders = appState.orders.map((o) => o.id === id ? { ...o, status: 'ready', readyById: appState.activeStaff?.id || '' } : o);
             if (appState.activeStaff?.id) incrementStaffTodayOrders(appState.activeStaff.id);
             await saveState(); renderOrdersView(); showToast('Order marked READY!', 'success');
+        };
+        window.toggleStock = async function(id) {
+            appState.menuItems = appState.menuItems.map((m) => m.id === id ? { ...m, available: m.available === false } : m);
+            await saveState(); renderOrdersView();
+        };
+
+        // ADMIN
+        function renderAdminView() {
+            const rev = appState.invoices.reduce((s, i) => s + (Number(i.total) || 0), 0);
+            document.getElementById('kpi-total-revenue').textContent = `${rev} EGP`;
+            document.getElementById('kpi-total-orders').textContent = String(appState.orders.length);
+            const itemCounts = {};
+            appState.orders.forEach((o) => (o.items || []).forEach((i) => { itemCounts[i.name] = (itemCounts[i.name] || 0) + (i.qty || 1); }));
+            const top = Object.entries(itemCounts).sort((a, b) => b[1] - a[1])[0];
+            document.getElementById('kpi-top-item').textContent = top ? `${top[0]} (${top[1]})` : '-';
+            document.getElementById('kpi-active-staff').textContent = String(appState.staff.filter((s) => s.approved).length);
+
             document.getElementById('admin-menu-list').innerHTML = appState.menuItems.map((m) => `
                 <div class="flex justify-between items-center gap-2 p-3 rounded-2xl border bg-stone-50 text-xs">
                     <div class="min-w-0">
