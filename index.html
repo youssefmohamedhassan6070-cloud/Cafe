@@ -277,13 +277,8 @@
                                 <input id="setup-owner-name" type="text" placeholder="e.g. Ahmed Hassan" class="w-full px-4 py-3 rounded-xl border border-stone-300 focus:border-coffee-700 focus:ring-2 focus:ring-coffee-700/20 outline-none text-sm font-semibold">
                             </div>
                             <div>
-                                <label id="lbl-setup-slug" class="block text-xs font-bold text-stone-700 mb-1.5">Private Cafe Token (Auto-Generated) *</label>
-                                <div class="flex gap-1.5">
-                                    <input id="setup-workspace-id" type="text" readonly class="w-full px-3.5 py-3 rounded-xl border border-stone-300 bg-stone-100 text-coffee-950 outline-none text-xs font-mono font-black tracking-wider">
-                                    <button type="button" onclick="regenerateCafeToken()" class="px-3.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-coffee-950 text-xs font-black cursor-pointer shrink-0" title="Generate New Random Code">
-                                        <i class="fa-solid fa-shuffle"></i>
-                                    </button>
-                                </div>
+                                <label id="lbl-setup-slug" class="block text-xs font-bold text-stone-700 mb-1.5">Cafe System ID</label>
+                                <input id="setup-workspace-id" type="text" readonly value="main_cafe" class="w-full px-3.5 py-3 rounded-xl border border-stone-300 bg-stone-100 text-coffee-950 outline-none text-xs font-mono font-black tracking-wider">
                             </div>
                         </div>
 
@@ -1013,7 +1008,7 @@
         const hasValidApiKey = Boolean(firebaseConfig.apiKey && firebaseConfig.apiKey.startsWith('AIza') && !firebaseConfig.apiKey.includes('Dummy'));
 
         // =========================================================
-        // 1. OBFUSCATED ROUTES & WORKSPACE TOKEN RESOLUTION
+        // 1. OBFUSCATED ROUTES & SINGLE-TENANT WORKSPACE
         // =========================================================
         const ROUTE_TOKENS = {
             superadmin: 'yc_9m4v7x2q',
@@ -1026,27 +1021,7 @@
         };
 
         const YCREATION_MASTER_KEY = 'YC@2026#Master';
-
-        function generateRandomWorkspaceToken() {
-            const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-            let token = 'cf_';
-            for (let i = 0; i < 10; i++) {
-                token += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            return token;
-        }
-
-        function resolveWorkspaceId() {
-            const params = new URLSearchParams(window.location.search);
-            const raw = (params.get('c') || params.get('cafe') || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-            if (raw) return raw;
-            const hashPart = window.location.hash || '';
-            const match = hashPart.match(/[?&]c=([a-z0-9_-]+)/i);
-            if (match && match[1]) return match[1].toLowerCase();
-            return generateRandomWorkspaceToken();
-        }
-
-        let WORKSPACE_ID = resolveWorkspaceId();
+        const WORKSPACE_ID = 'main_cafe';
         let WORKSPACE_REF = null;
 
         let app = null;
@@ -1067,10 +1042,10 @@
         function safeUpdateUrl(workspaceId, routeToken) {
             try {
                 if (!window.location.protocol.startsWith('blob:')) {
-                    const nextUrl = `${window.location.pathname}?c=${encodeURIComponent(workspaceId)}#${routeToken}`;
+                    const nextUrl = `${window.location.pathname}#${routeToken}`;
                     window.history.replaceState({}, '', nextUrl);
                 } else {
-                    window.location.hash = `${routeToken}?c=${encodeURIComponent(workspaceId)}`;
+                    window.location.hash = `${routeToken}`;
                 }
             } catch (err) {
                 console.warn('URL update skipped:', err.message);
@@ -1871,18 +1846,9 @@
             renderSetupView();
         };
 
-        window.regenerateCafeToken = function() {
-            WORKSPACE_ID = generateRandomWorkspaceToken();
-            if (db) WORKSPACE_REF = doc(db, 'cafe_workspaces', WORKSPACE_ID);
-            const tokenInput = document.getElementById('setup-workspace-id');
-            if (tokenInput) tokenInput.value = WORKSPACE_ID;
-            safeUpdateUrl(WORKSPACE_ID, ROUTE_TOKENS.setup);
-        };
-
         window.handleOwnerSetupSubmit = async function() {
             const msgEl = document.getElementById('setup-message');
             const ownerName = document.getElementById('setup-owner-name').value.trim();
-            const wsToken = document.getElementById('setup-workspace-id').value.trim() || WORKSPACE_ID;
             const cafeName = document.getElementById('setup-cafe-name').value.trim();
             const cafeSub = document.getElementById('setup-cafe-sub').value.trim();
             const tablesCount = Number(document.getElementById('setup-tables-count').value) || 12;
@@ -1905,7 +1871,6 @@
                 return;
             }
 
-            WORKSPACE_ID = wsToken;
             if (db) WORKSPACE_REF = doc(db, 'cafe_workspaces', WORKSPACE_ID);
 
             appState.ownerName = ownerName;
@@ -2698,7 +2663,7 @@
 
         function buildRoleUrl(routeKey) {
             const base = `${window.location.origin}${window.location.pathname}`;
-            return `${base}?c=${encodeURIComponent(WORKSPACE_ID)}#${ROUTE_TOKENS[routeKey]}`;
+            return `${base}#${ROUTE_TOKENS[routeKey]}`;
         }
 
         function renderUnifiedQrBox() {
