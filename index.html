@@ -992,11 +992,24 @@
         function resolveWorkspaceId() {
             const params = new URLSearchParams(window.location.search);
             const raw = (params.get('c') || params.get('cafe') || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-            if (raw) return raw;
+            if (raw) {
+                try { sessionStorage.setItem('yc_active_workspace_id', raw); } catch {}
+                return raw;
+            }
             const hashPart = window.location.hash || '';
             const match = hashPart.match(/[?&]c=([a-z0-9_-]+)/i);
-            if (match && match[1]) return match[1].toLowerCase();
-            return generateRandomWorkspaceToken();
+            if (match && match[1]) {
+                const fromHash = match[1].toLowerCase();
+                try { sessionStorage.setItem('yc_active_workspace_id', fromHash); } catch {}
+                return fromHash;
+            }
+            try {
+                const saved = sessionStorage.getItem('yc_active_workspace_id');
+                if (saved && saved.trim()) return saved.trim().toLowerCase();
+            } catch {}
+            const fresh = generateRandomWorkspaceToken();
+            try { sessionStorage.setItem('yc_active_workspace_id', fresh); } catch {}
+            return fresh;
         }
 
         let WORKSPACE_ID = resolveWorkspaceId();
@@ -1018,6 +1031,9 @@
         }
 
         function safeUpdateUrl(workspaceId, routeToken) {
+            try {
+                sessionStorage.setItem('yc_active_workspace_id', workspaceId);
+            } catch {}
             try {
                 if (!window.location.protocol.startsWith('blob:')) {
                     const nextUrl = `${window.location.pathname}?c=${encodeURIComponent(workspaceId)}#${routeToken}`;
@@ -2277,6 +2293,7 @@
             };
 
             try {
+                appState.orders.push(orderObj);
                 await pushAtomicCloudRequest('orders', orderObj);
                 appState.customerCarts[String(tNum)] = {
                     customerName: appState.customerSession.name || '',
@@ -2287,6 +2304,8 @@
                 if (document.getElementById('cart-order-notes')) document.getElementById('cart-order-notes').value = '';
                 closeCartDrawer();
                 renderFloatingCart();
+                renderCustomerActiveOrders();
+                renderOrdersView();
                 showToast('Order sent to bar!', 'success');
             } catch (err) {
                 showToast(err.message || 'Failed sending order', 'error');
@@ -2573,8 +2592,11 @@
                 status: 'preparing',
                 createdAt: new Date().toISOString()
             };
+            appState.orders.push(orderObj);
             await pushAtomicCloudRequest('orders', orderObj);
             closeWaiterQuickOrderModal();
+            renderWaiterView();
+            renderOrdersView();
             showToast('Order sent to bar', 'success');
         };
 
@@ -3028,6 +3050,7 @@
 
         window.addEventListener('DOMContentLoaded', () => {
             appState.currentRoute = detectRouteFromHash();
+            safeUpdateUrl(WORKSPACE_ID, ROUTE_TOKENS[appState.currentRoute] || ROUTE_TOKENS.portal);
             applyTranslations();
             initSecureCloudConnection();
             applyRouteView();
