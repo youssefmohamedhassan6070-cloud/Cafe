@@ -1533,6 +1533,16 @@
         window.approveStaff = async function(id) { appState.staff = appState.staff.map((s) => s.id === id ? { ...s, approved: true } : s); await saveState(); renderAdminView(); };
         window.removeStaff = async function(id) { appState.staff = appState.staff.filter((s) => s.id !== id); await saveState(); renderAdminView(); showToast('Staff removed', 'success'); };
         window.deleteShiftReport = async function(id) { appState.shiftReports = appState.shiftReports.filter((r) => r.id !== id); await saveState(); renderAdminView(); showToast('Report deleted', 'success'); };
+        window.switchAdminTab = function(tab) {
+            ['menu', 'staff', 'qr', 'settings'].forEach((k) => {
+                document.getElementById(`admin-panel-${k}`)?.classList.toggle('hidden', k !== tab);
+                const btn = document.getElementById(`admin-tab-${k}`);
+                if (btn) btn.className = k === tab
+                    ? 'px-4 py-2.5 rounded-xl text-xs font-extrabold bg-coffee-900 text-white cursor-pointer'
+                    : 'px-4 py-2.5 rounded-xl text-xs font-extrabold text-stone-600 cursor-pointer';
+            });
+            if (tab === 'qr') renderQrBox();
+        };
         function renderQrBox() {
             const box = document.getElementById('unified-qr-box'); if (!box || typeof QRCode === 'undefined') return;
             box.innerHTML = ''; new QRCode(box, { text: `${location.origin}${location.pathname}#menu`, width: 170, height: 170 });
