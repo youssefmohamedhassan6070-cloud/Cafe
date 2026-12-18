@@ -577,9 +577,14 @@
                         </div>
                     </div>
                     <input id="admin-item-image-url" type="url" placeholder="Image URL (optional)" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs">
-                    <div>
-                        <label class="block text-[10px] font-extrabold text-stone-500 mb-1">Add-ons (e.g. Extra Shot: 15, Caramel: 10)</label>
-                        <textarea id="admin-item-addons" rows="2" placeholder="Name: Price, Name: Price" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold"></textarea>
+                    <div class="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
+                        <label class="block text-[10px] font-extrabold text-stone-600 uppercase">Add-ons / Extras</label>
+                        <div class="flex gap-1.5">
+                            <input id="admin-addon-name-input" type="text" placeholder="e.g. Caramel" class="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold">
+                            <input id="admin-addon-price-input" type="number" min="0" placeholder="Price" class="w-20 px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold">
+                            <button type="button" onclick="addDraftAddon()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-coffee-950 text-xs font-black cursor-pointer shrink-0">+ Add</button>
+                        </div>
+                        <div id="admin-addons-draft-list" class="flex flex-wrap gap-1.5"></div>
                     </div>
                     <button type="button" id="admin-save-item-btn" onclick="addNewMenuItem()" class="w-full py-3 rounded-2xl bg-coffee-900 text-white text-xs font-extrabold cursor-pointer">Save Item</button>
                 </div>
@@ -709,6 +714,7 @@
         let splashShown = false;
         let tempTable = 1, tempGuests = 2;
         let customItem = null, customExtra = 0, customSize = 'Regular', customSugar = 'Medium Sugar', customQty = 1, customSelectedAddons = [];
+        let adminDraftAddons = [];
         let waiterDraft = {};
 
         function escapeHtml(s) {
@@ -1443,12 +1449,32 @@
             document.getElementById('set-total-tables').value = appState.totalTables || 12;
             document.getElementById('set-admin-pass').value = appState.adminPassword || '';
         }
-        function parseAddonsInput(raw) {
-            return String(raw || '').split(/[\n,]+/).map((part) => part.trim()).filter(Boolean).map((part) => {
-                const [name, priceStr] = part.split(':').map((s) => s.trim());
-                return name ? { name, price: Math.max(0, Number(priceStr) || 0) } : null;
-            }).filter(Boolean);
+        function renderAdminDraftAddons() {
+            const list = document.getElementById('admin-addons-draft-list');
+            if (!list) return;
+            list.innerHTML = adminDraftAddons.length ? adminDraftAddons.map((a, idx) => `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-100 text-amber-950 text-[11px] font-extrabold border border-amber-200">
+                    <span>${escapeHtml(a.name)} (+${Number(a.price) || 0} EGP)</span>
+                    <button type="button" onclick="removeDraftAddon(${idx})" class="w-4 h-4 rounded-full bg-amber-200 hover:bg-rose-200 text-amber-950 hover:text-rose-800 flex items-center justify-center text-[10px] cursor-pointer">&times;</button>
+                </span>
+            `).join('') : `<span class="text-[10px] text-stone-400 font-semibold">No add-ons added yet.</span>`;
         }
+        window.addDraftAddon = function() {
+            const nameEl = document.getElementById('admin-addon-name-input');
+            const priceEl = document.getElementById('admin-addon-price-input');
+            const name = (nameEl?.value || '').trim();
+            const price = Math.max(0, Number(priceEl?.value) || 0);
+            if (!name) return showToast('Enter add-on name', 'error');
+            adminDraftAddons.push({ name, price });
+            if (nameEl) nameEl.value = '';
+            if (priceEl) priceEl.value = '';
+            renderAdminDraftAddons();
+            nameEl?.focus();
+        };
+        window.removeDraftAddon = function(idx) {
+            adminDraftAddons = adminDraftAddons.filter((_, i) => i !== idx);
+            renderAdminDraftAddons();
+        };
         window.addNewMenuItem = async function() {
             const editId = document.getElementById('admin-item-edit-id').value.trim();
             const name = document.getElementById('admin-item-name').value.trim();
@@ -1457,7 +1483,7 @@
             const priceLarge = Number(document.getElementById('admin-item-price-large').value) || 0;
             const category = document.getElementById('admin-item-category').value;
             const image = document.getElementById('admin-item-image-url').value.trim();
-            const addons = parseAddonsInput(document.getElementById('admin-item-addons')?.value || '');
+            const addons = [...adminDraftAddons];
             if (!name || !(price > 0)) return showToast('Enter item name and Regular price', 'error');
             if (editId) {
                 appState.menuItems = appState.menuItems.map((m) => m.id === editId ? { ...m, name, price, priceMedium, priceLarge, category, image, addons } : m);
@@ -1478,7 +1504,8 @@
             document.getElementById('admin-item-price-medium').value = m.priceMedium || '';
             document.getElementById('admin-item-price-large').value = m.priceLarge || '';
             document.getElementById('admin-item-image-url').value = m.image || '';
-            document.getElementById('admin-item-addons').value = Array.isArray(m.addons) ? m.addons.map((a) => `${a.name}: ${a.price}`).join(', ') : '';
+            adminDraftAddons = Array.isArray(m.addons) ? m.addons.map((a) => ({ name: a.name, price: Number(a.price) || 0 })) : [];
+            renderAdminDraftAddons();
             document.getElementById('admin-menu-form-title').textContent = 'Edit Menu Item';
             document.getElementById('admin-save-item-btn').textContent = 'Update Item';
             document.getElementById('admin-cancel-edit-btn').classList.remove('hidden');
@@ -1496,7 +1523,8 @@
             document.getElementById('admin-item-price-medium').value = '';
             document.getElementById('admin-item-price-large').value = '';
             document.getElementById('admin-item-image-url').value = '';
-            document.getElementById('admin-item-addons').value = '';
+            adminDraftAddons = [];
+            renderAdminDraftAddons();
             document.getElementById('admin-menu-form-title').textContent = 'Add Menu Item';
             document.getElementById('admin-save-item-btn').textContent = 'Save Item';
             document.getElementById('admin-cancel-edit-btn').classList.add('hidden');
