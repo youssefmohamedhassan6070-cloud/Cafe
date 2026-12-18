@@ -171,10 +171,6 @@
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3">
-                        <button onclick="provisionNewClientCafe()" class="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-lg flex items-center gap-2 cursor-pointer">
-                            <i class="fa-solid fa-plus-circle"></i>
-                            <span>Generate New Client Cafe Link</span>
-                        </button>
                         <button onclick="refreshAllWorkspacesList()" class="px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold cursor-pointer">
                             <i class="fa-solid fa-rotate"></i>
                         </button>
@@ -1662,54 +1658,6 @@
             renderSuperAdminView();
         };
 
-        window.provisionNewClientCafe = async function() {
-            const newToken = generateRandomWorkspaceToken();
-            const base = `${window.location.origin}${window.location.pathname}`;
-            const setupUrl = `${base}?c=${encodeURIComponent(newToken)}#${ROUTE_TOKENS.setup}`;
-            latestGeneratedSetupUrl = setupUrl;
-
-            if (db) {
-                try {
-                    await setDoc(doc(db, 'cafe_workspaces', newToken), {
-                        workspaceId: newToken,
-                        isConfigured: false,
-                        subscriptionActive: true,
-                        ownerName: '',
-                        cafeName: '',
-                        cafeSubtitle: '',
-                        cafeLogo: '',
-                        totalTables: 12,
-                        adminPassword: '',
-                        menuItems: [],
-                        staff: [],
-                        orders: [],
-                        invoices: [],
-                        serviceCalls: [],
-                        customerCarts: {},
-                        createdAt: new Date().toISOString(),
-                        updatedAt: new Date().toISOString()
-                    }, { merge: true });
-                } catch (err) {
-                    showToast(err.message || 'Could not provision workspace', 'error');
-                }
-            }
-
-            const banner = document.getElementById('yc-new-link-banner');
-            const urlText = document.getElementById('yc-generated-url-text');
-            if (banner && urlText) {
-                urlText.textContent = setupUrl;
-                banner.classList.remove('hidden');
-            }
-
-            copyTextToClipboard(setupUrl, 'New client setup link generated & copied!');
-            refreshAllWorkspacesList();
-        };
-
-        window.copyGeneratedClientLink = function() {
-            if (!latestGeneratedSetupUrl) return;
-            copyTextToClipboard(latestGeneratedSetupUrl, 'Setup link copied!');
-        };
-
         window.refreshAllWorkspacesList = async function() {
             const listEl = document.getElementById('yc-cafes-list');
             if (!db || !listEl) return;
@@ -1718,7 +1666,9 @@
                 const snap = await getDocs(collection(db, 'cafe_workspaces'));
                 const docs = [];
                 snap.forEach((d) => {
-                    docs.push({ id: d.id, ...d.data() });
+                    if (d.id === WORKSPACE_ID) {
+                        docs.push({ id: d.id, ...d.data() });
+                    }
                 });
 
                 const activeCount = docs.filter((c) => c.subscriptionActive !== false).length;
@@ -1731,7 +1681,7 @@
                 document.getElementById('yc-kpi-platform-orders').textContent = String(totalOrders);
 
                 if (!docs.length) {
-                    listEl.innerHTML = `<p class="text-xs text-stone-500 col-span-2">No cafe workspaces found yet.</p>`;
+                    listEl.innerHTML = `<p class="text-xs text-stone-500 col-span-2">Cafe workspace (${WORKSPACE_ID}) not initialized yet.</p>`;
                     return;
                 }
 
@@ -1763,29 +1713,24 @@
                                 <button onclick="openManagedWorkspace('${escapeHtml(c.id)}')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
                                     Manage
                                 </button>
-                                <button onclick="deleteManagedWorkspace('${escapeHtml(c.id)}')" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer">
-                                    <i class="fa-solid fa-trash"></i>
-                                </button>
                             </div>
                         </div>
                     `;
                 }).join('');
             } catch (err) {
                 console.error('Error loading workspaces:', err);
-                listEl.innerHTML = `<p class="text-xs text-rose-600 col-span-2">${escapeHtml(err.message || 'Failed to load workspaces')}</p>`;
+                listEl.innerHTML = `<p class="text-xs text-rose-600 col-span-2">${escapeHtml(err.message || 'Failed to load workspace')}</p>`;
             }
         };
 
         window.toggleWorkspaceSubscription = async function(targetId, nextActiveState) {
             if (!db || !targetId) return;
             try {
-                await setDoc(doc(db, 'cafe_workspaces', targetId), {
+                await setDoc(doc(db, 'cafe_workspaces', WORKSPACE_ID), {
                     subscriptionActive: Boolean(nextActiveState),
                     updatedAt: new Date().toISOString()
                 }, { merge: true });
-                if (targetId === WORKSPACE_ID) {
-                    appState.subscriptionActive = Boolean(nextActiveState);
-                }
+                appState.subscriptionActive = Boolean(nextActiveState);
                 showToast(nextActiveState ? 'Subscription activated' : 'Subscription paused', 'success');
                 refreshAllWorkspacesList();
             } catch (err) {
@@ -1793,219 +1738,8 @@
             }
         };
 
-        window.openManagedWorkspace = function(targetId) {
-            if (!targetId) return;
-            WORKSPACE_ID = targetId;
-            if (db) WORKSPACE_REF = doc(db, 'cafe_workspaces', WORKSPACE_ID);
+        window.openManagedWorkspace = function() {
             appState.adminAuthenticated = true;
-            safeUpdateUrl(WORKSPACE_ID, ROUTE_TOKENS.admin);
-            initSecureCloudConnection();
-            navigateToRoute('admin');
-        };
-
-        window.deleteManagedWorkspace = async function(targetId) {
-            if (!db || !targetId) return;
-            try {
-                await deleteDoc(doc(db, 'cafe_workspaces', targetId));
-                showToast('Workspace deleted', 'success');
-                refreshAllWorkspacesList();
-            } catch (err) {
-                showToast(err.message || 'Delete failed', 'error');
-            }
-        };
-
-        // =========================================================
-        // 6. OWNER SETUP & UNIFIED LOGIN PORTAL
-        // =========================================================
-        let forceSetupEditMode = false;
-
-        function renderSetupView() {
-            const alreadyNotice = document.getElementById('setup-already-notice');
-            const formFields = document.getElementById('setup-form-fields');
-            const tokenInput = document.getElementById('setup-workspace-id');
-
-            if (tokenInput) {
-                tokenInput.value = WORKSPACE_ID;
-            }
-
-            if (appState.isConfigured && !forceSetupEditMode) {
-                if (alreadyNotice) alreadyNotice.classList.remove('hidden');
-                if (formFields) formFields.classList.add('hidden');
-            } else {
-                if (alreadyNotice) alreadyNotice.classList.add('hidden');
-                if (formFields) formFields.classList.remove('hidden');
-                document.getElementById('setup-owner-name').value = appState.ownerName || '';
-                document.getElementById('setup-cafe-name').value = appState.cafeName || '';
-                document.getElementById('setup-cafe-sub').value = appState.cafeSubtitle || '';
-                document.getElementById('setup-tables-count').value = appState.totalTables || 12;
-            }
-        }
-
-        window.enableSetupReconfigure = function() {
-            forceSetupEditMode = true;
-            renderSetupView();
-        };
-
-        window.handleOwnerSetupSubmit = async function() {
-            const msgEl = document.getElementById('setup-message');
-            const ownerName = document.getElementById('setup-owner-name').value.trim();
-            const cafeName = document.getElementById('setup-cafe-name').value.trim();
-            const cafeSub = document.getElementById('setup-cafe-sub').value.trim();
-            const tablesCount = Number(document.getElementById('setup-tables-count').value) || 12;
-            const pass = document.getElementById('setup-admin-pass').value;
-            const passConf = document.getElementById('setup-admin-pass-confirm').value;
-
-            const showSetupErr = (txt) => {
-                if (!msgEl) return;
-                msgEl.textContent = txt;
-                msgEl.className = 'p-3.5 rounded-2xl text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200';
-                msgEl.classList.remove('hidden');
-            };
-
-            if (!ownerName || !cafeName || !pass) {
-                showSetupErr('Please complete owner name, cafe name, and admin password.');
-                return;
-            }
-            if (pass !== passConf) {
-                showSetupErr('Passwords do not match.');
-                return;
-            }
-
-            if (db) WORKSPACE_REF = doc(db, 'cafe_workspaces', WORKSPACE_ID);
-
-            appState.ownerName = ownerName;
-            appState.cafeName = cafeName;
-            appState.cafeSubtitle = cafeSub;
-            appState.totalTables = Math.min(60, Math.max(1, tablesCount));
-            appState.adminPassword = pass;
-            appState.isConfigured = true;
-            appState.subscriptionActive = true;
-            forceSetupEditMode = false;
-
-            await saveState(true);
-            safeUpdateUrl(WORKSPACE_ID, ROUTE_TOKENS.portal);
-            showToast('Cafe registered & saved to Firebase!', 'success');
-            navigateToRoute('portal');
-            switchUnifiedLoginTab('admin');
-        };
-
-        function renderPortalView() {
-            renderBranding();
-            const banner = document.getElementById('portal-unconfigured-banner');
-            if (banner) {
-                banner.classList.toggle('hidden', appState.isConfigured);
-            }
-        }
-
-        window.switchUnifiedLoginTab = function(tabName) {
-            const tabs = ['staff', 'register', 'admin'];
-            tabs.forEach((t) => {
-                const btn = document.getElementById(`tab-login-${t}`);
-                const panel = document.getElementById(`panel-login-${t}`);
-                const active = t === tabName;
-                if (btn) {
-                    btn.className = active
-                        ? 'py-2.5 rounded-xl text-xs font-extrabold transition bg-white text-coffee-950 shadow-xs cursor-pointer'
-                        : 'py-2.5 rounded-xl text-xs font-extrabold transition text-stone-600 hover:text-coffee-950 cursor-pointer';
-                }
-                if (panel) panel.classList.toggle('hidden', !active);
-            });
-            const msg = document.getElementById('unified-auth-msg');
-            if (msg) msg.classList.add('hidden');
-        };
-
-        function showPortalMessage(text, isError = false) {
-            const msg = document.getElementById('unified-auth-msg');
-            if (!msg) return;
-            msg.textContent = text;
-            msg.className = `p-3.5 rounded-2xl text-xs font-bold border ${isError ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}`;
-            msg.classList.remove('hidden');
-        }
-
-        window.handleStaffLogin = function() {
-            const username = document.getElementById('login-staff-username').value.trim().toLowerCase();
-            const password = document.getElementById('login-staff-password').value;
-            const destPref = document.getElementById('login-staff-screen').value;
-
-            const found = appState.staff.find(
-                (s) => String(s.username || '').toLowerCase() === username && s.password === password
-            );
-
-            if (!found) {
-                showPortalMessage('Invalid staff username or password.', true);
-                return;
-            }
-            if (!found.approved) {
-                showPortalMessage('Your account is pending Admin approval.', true);
-                return;
-            }
-
-            appState.activeStaff = {
-                id: found.id,
-                name: found.name,
-                username: found.username,
-                role: found.role
-            };
-
-            let targetRoute = found.role === 'barista' ? 'orders' : 'waiter';
-            if (destPref === 'waiter' || destPref === 'orders') {
-                targetRoute = destPref;
-            }
-
-            persistSession();
-            navigateToRoute(targetRoute);
-        };
-
-        window.handleStaffRegister = async function() {
-            const name = document.getElementById('reg-staff-name').value.trim();
-            const username = document.getElementById('reg-staff-username').value.trim().toLowerCase();
-            const role = document.getElementById('reg-staff-role').value;
-            const password = document.getElementById('reg-staff-password').value;
-
-            if (!name || !username || !password) {
-                showPortalMessage('Please fill all staff registration fields.', true);
-                return;
-            }
-
-            const exists = appState.staff.some((s) => String(s.username || '').toLowerCase() === username);
-            if (exists) {
-                showPortalMessage('Username already taken.', true);
-                return;
-            }
-
-            const newStaff = {
-                id: `st_${Date.now()}`,
-                name,
-                username,
-                role,
-                password,
-                approved: false,
-                salesTotal: 0
-            };
-
-            appState.staff.push(newStaff);
-            await saveState(true);
-            document.getElementById('reg-staff-name').value = '';
-            document.getElementById('reg-staff-username').value = '';
-            document.getElementById('reg-staff-password').value = '';
-            showPortalMessage('Registration submitted! Waiting for Admin approval.', false);
-        };
-
-        window.handleAdminLogin = function() {
-            const passInput = document.getElementById('login-admin-password');
-            const entered = passInput ? passInput.value : '';
-
-            if (!appState.isConfigured || !appState.adminPassword) {
-                showPortalMessage('Please complete Owner Setup first.', true);
-                return;
-            }
-            if (entered !== appState.adminPassword) {
-                showPortalMessage('Incorrect Admin password.', true);
-                return;
-            }
-
-            appState.adminAuthenticated = true;
-            if (passInput) passInput.value = '';
             persistSession();
             navigateToRoute('admin');
         };
