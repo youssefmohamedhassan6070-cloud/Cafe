@@ -1759,6 +1759,216 @@
         };
 
         // =========================================================
+        // 6. OWNER SETUP (#setup) & UNIFIED LOGIN PORTAL (#portal)
+        // =========================================================
+        function renderSetupView() {
+            const alreadyNotice = document.getElementById('setup-already-notice');
+            const formFields = document.getElementById('setup-form-fields');
+            const msg = document.getElementById('setup-message');
+            if (msg) msg.classList.add('hidden');
+
+            const idInput = document.getElementById('setup-workspace-id');
+            if (idInput) idInput.value = WORKSPACE_ID;
+
+            if (appState.isConfigured) {
+                if (alreadyNotice) alreadyNotice.classList.remove('hidden');
+                if (formFields) formFields.classList.add('hidden');
+            } else {
+                if (alreadyNotice) alreadyNotice.classList.add('hidden');
+                if (formFields) formFields.classList.remove('hidden');
+            }
+        }
+
+        window.enableSetupReconfigure = function() {
+            const alreadyNotice = document.getElementById('setup-already-notice');
+            const formFields = document.getElementById('setup-form-fields');
+            if (alreadyNotice) alreadyNotice.classList.add('hidden');
+            if (formFields) formFields.classList.remove('hidden');
+
+            const ownerEl = document.getElementById('setup-owner-name');
+            const cafeEl = document.getElementById('setup-cafe-name');
+            const subEl = document.getElementById('setup-cafe-sub');
+            const tablesEl = document.getElementById('setup-tables-count');
+            if (ownerEl) ownerEl.value = appState.ownerName || '';
+            if (cafeEl) cafeEl.value = appState.cafeName || '';
+            if (subEl) subEl.value = appState.cafeSubtitle || '';
+            if (tablesEl) tablesEl.value = appState.totalTables || 12;
+        };
+
+        window.handleOwnerSetupSubmit = async function() {
+            const ownerName = (document.getElementById('setup-owner-name')?.value || '').trim();
+            const cafeName = (document.getElementById('setup-cafe-name')?.value || '').trim();
+            const cafeSub = (document.getElementById('setup-cafe-sub')?.value || '').trim();
+            const totalTables = Math.min(60, Math.max(1, Number(document.getElementById('setup-tables-count')?.value) || 12));
+            const pass = document.getElementById('setup-admin-pass')?.value || '';
+            const passConf = document.getElementById('setup-admin-pass-confirm')?.value || '';
+            const msg = document.getElementById('setup-message');
+
+            const showErr = (text) => {
+                if (!msg) return;
+                msg.textContent = text;
+                msg.className = 'p-3.5 rounded-2xl text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200';
+                msg.classList.remove('hidden');
+            };
+
+            if (!ownerName || !cafeName) {
+                showErr(appState.lang === 'ar' ? 'يرجى إدخال اسم المالك واسم الكافيه.' : 'Please enter owner name and cafe name.');
+                return;
+            }
+            if (!pass || pass.length < 4) {
+                showErr(appState.lang === 'ar' ? 'كلمة المرور يجب أن تكون 4 أحرف على الأقل.' : 'Admin password must be at least 4 characters.');
+                return;
+            }
+            if (pass !== passConf) {
+                showErr(appState.lang === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.');
+                return;
+            }
+
+            if (msg) msg.classList.add('hidden');
+            appState.ownerName = ownerName;
+            appState.cafeName = cafeName;
+            appState.cafeSubtitle = cafeSub;
+            appState.totalTables = totalTables;
+            appState.adminPassword = pass;
+            appState.isConfigured = true;
+            appState.subscriptionActive = true;
+
+            await saveState(true);
+            renderBranding();
+            showToast(appState.lang === 'ar' ? 'تم حفظ بيانات الكافيه بنجاح!' : 'Cafe setup completed!', 'success');
+            navigateToRoute('portal');
+        };
+
+        function renderPortalView() {
+            const unconfBanner = document.getElementById('portal-unconfigured-banner');
+            if (unconfBanner) {
+                unconfBanner.classList.toggle('hidden', appState.isConfigured);
+            }
+            renderBranding();
+        }
+
+        window.switchUnifiedLoginTab = function(tabName) {
+            const tabs = ['staff', 'register', 'admin'];
+            tabs.forEach((t) => {
+                const btn = document.getElementById(`tab-login-${t}`);
+                const panel = document.getElementById(`panel-login-${t}`);
+                const active = t === tabName;
+                if (btn) {
+                    btn.className = active
+                        ? 'py-2.5 rounded-xl text-xs font-extrabold transition bg-white text-coffee-950 shadow-xs cursor-pointer'
+                        : 'py-2.5 rounded-xl text-xs font-extrabold transition text-stone-600 hover:text-coffee-950 cursor-pointer';
+                }
+                if (panel) panel.classList.toggle('hidden', !active);
+            });
+            const msg = document.getElementById('unified-auth-msg');
+            if (msg) msg.classList.add('hidden');
+        };
+
+        function showPortalAuthMessage(text, isError = true) {
+            const msg = document.getElementById('unified-auth-msg');
+            if (!msg) return;
+            msg.textContent = text;
+            msg.className = `p-3.5 rounded-2xl text-xs font-bold ${isError ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`;
+            msg.classList.remove('hidden');
+        }
+
+        window.handleStaffLogin = function() {
+            const username = (document.getElementById('login-staff-username')?.value || '').trim().toLowerCase();
+            const password = document.getElementById('login-staff-password')?.value || '';
+            const dest = document.getElementById('login-staff-screen')?.value || 'auto';
+
+            if (!username || !password) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'يرجى إدخال اسم المستخدم وكلمة المرور.' : 'Please enter username and password.');
+                return;
+            }
+
+            const staffMember = appState.staff.find((s) => String(s.username || '').toLowerCase() === username && s.password === password);
+            if (!staffMember) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'بيانات الدخول غير صحيحة.' : 'Invalid username or password.');
+                return;
+            }
+            if (!staffMember.approved) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'حسابك في انتظار موافقة الإدارة.' : 'Your account is pending admin approval.');
+                return;
+            }
+
+            appState.activeStaff = {
+                id: staffMember.id,
+                name: staffMember.name,
+                username: staffMember.username,
+                role: staffMember.role
+            };
+            persistSession();
+
+            const targetRoute = dest === 'auto'
+                ? (staffMember.role === 'barista' ? 'orders' : 'waiter')
+                : dest;
+            showToast(appState.lang === 'ar' ? `أهلاً ${staffMember.name}` : `Welcome, ${staffMember.name}`, 'success');
+            navigateToRoute(targetRoute);
+        };
+
+        window.handleStaffRegister = async function() {
+            const name = (document.getElementById('reg-staff-name')?.value || '').trim();
+            const username = (document.getElementById('reg-staff-username')?.value || '').trim().toLowerCase();
+            const role = document.getElementById('reg-staff-role')?.value || 'waiter';
+            const password = document.getElementById('reg-staff-password')?.value || '';
+
+            if (!name || !username || !password) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'يرجى إكمال جميع الحقول.' : 'Please complete all fields.');
+                return;
+            }
+            if (appState.staff.some((s) => String(s.username || '').toLowerCase() === username)) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'اسم المستخدم مسجل بالفعل.' : 'Username is already taken.');
+                return;
+            }
+
+            const newStaff = {
+                id: `stf_${Date.now()}`,
+                name,
+                username,
+                role,
+                password,
+                approved: false,
+                todayOrders: 0,
+                ordersDate: getTodayDateKey(),
+                salesTotal: 0,
+                createdAt: new Date().toISOString()
+            };
+
+            appState.staff.push(newStaff);
+            await saveState(true);
+
+            if (document.getElementById('reg-staff-name')) document.getElementById('reg-staff-name').value = '';
+            if (document.getElementById('reg-staff-username')) document.getElementById('reg-staff-username').value = '';
+            if (document.getElementById('reg-staff-password')) document.getElementById('reg-staff-password').value = '';
+
+            showPortalAuthMessage(
+                appState.lang === 'ar' ? 'تم إرسال طلبك بنجاح! انتظر موافقة الإدارة.' : 'Account request submitted! Wait for admin approval.',
+                false
+            );
+        };
+
+        window.handleAdminLogin = function() {
+            const passInput = document.getElementById('login-admin-password');
+            const val = passInput ? passInput.value : '';
+
+            if (!appState.isConfigured || !appState.adminPassword) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'يرجى تسجيل بيانات الكافيه أولاً.' : 'Please complete owner setup first.');
+                return;
+            }
+            if (val !== appState.adminPassword) {
+                showPortalAuthMessage(appState.lang === 'ar' ? 'كلمة مرور الإدارة غير صحيحة.' : 'Incorrect admin password.');
+                return;
+            }
+
+            if (passInput) passInput.value = '';
+            appState.adminAuthenticated = true;
+            persistSession();
+            showToast(appState.lang === 'ar' ? 'تم فتح لوحة الإدارة' : 'Admin dashboard unlocked!', 'success');
+            navigateToRoute('admin');
+        };
+
+        // =========================================================
         // 7. CUSTOMER MENU (#menu)
         // =========================================================
         let tempOnboardingGuests = 2;
