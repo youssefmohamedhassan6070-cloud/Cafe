@@ -1004,16 +1004,16 @@
         const hasValidApiKey = Boolean(firebaseConfig.apiKey && firebaseConfig.apiKey.startsWith('AIza') && !firebaseConfig.apiKey.includes('Dummy'));
 
         // =========================================================
-        // 1. OBFUSCATED ROUTES & SINGLE-TENANT WORKSPACE
+        // 1. SIMPLE FIXED ROUTES & SINGLE-TENANT WORKSPACE
         // =========================================================
         const ROUTE_TOKENS = {
-            superadmin: 'yc_9m4v7x2q',
-            setup:      's_7k9x2m4q',
-            portal:     'p_3v8n5w1z',
-            menu:       'm_9x4k2p7r',
-            waiter:     'w_6t2y8h4c',
-            orders:     'k_4d9j1b6f',
-            admin:      'a_8q5z3n7v'
+            superadmin: 'superadmin',
+            setup:      'setup',
+            portal:     'portal',
+            menu:       'menu',
+            waiter:     'waiter',
+            orders:     'orders',
+            admin:      'admin'
         };
 
         const YCREATION_MASTER_KEY = 'YC@2026#Master';
@@ -1037,11 +1037,9 @@
 
         function safeUpdateUrl(workspaceId, routeToken) {
             try {
-                if (!window.location.protocol.startsWith('blob:')) {
-                    const nextUrl = `${window.location.pathname}#${routeToken}`;
-                    window.history.replaceState({}, '', nextUrl);
-                } else {
-                    window.location.hash = `${routeToken}`;
+                const targetHash = `#${routeToken}`;
+                if (window.location.hash !== targetHash) {
+                    window.location.hash = targetHash;
                 }
             } catch (err) {
                 console.warn('URL update skipped:', err.message);
