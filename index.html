@@ -171,6 +171,10 @@
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3">
+                        <button onclick="deleteCafeWorkspace('main_cafe')" class="px-4 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-lg">
+                            <i class="fa-solid fa-trash-can"></i>
+                            <span>Delete Cafe from DB</span>
+                        </button>
                         <button onclick="refreshAllWorkspacesList()" class="px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold cursor-pointer">
                             <i class="fa-solid fa-rotate"></i>
                         </button>
@@ -1359,7 +1363,7 @@
                 badge.textContent = activeView.toUpperCase();
             }
             if (staffBadge) {
-                if (appState.activeStaff) {
+                if (appState.activeStaff && activeView !== 'portal' && activeView !== 'setup' && activeView !== 'superadmin') {
                     staffBadge.classList.remove('hidden');
                     staffBadge.classList.add('flex');
                     document.getElementById('active-staff-name').textContent = `${appState.activeStaff.name} (${appState.activeStaff.role})`;
@@ -1711,6 +1715,9 @@
                                 <button onclick="openManagedWorkspace('${escapeHtml(c.id)}')" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
                                     Manage
                                 </button>
+                                <button onclick="deleteCafeWorkspace('${escapeHtml(c.id)}')" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer" title="Delete Cafe Completely">
+                                    <i class="fa-solid fa-trash me-1"></i>Delete
+                                </button>
                             </div>
                         </div>
                     `;
@@ -1718,6 +1725,22 @@
             } catch (err) {
                 console.error('Error loading workspaces:', err);
                 listEl.innerHTML = `<p class="text-xs text-rose-600 col-span-2">${escapeHtml(err.message || 'Failed to load workspace')}</p>`;
+            }
+        };
+
+        window.deleteCafeWorkspace = async function(targetId) {
+            if (!db || !targetId) return;
+            try {
+                await deleteDoc(doc(db, 'cafe_workspaces', targetId));
+                // Reset local app state completely
+                hydrateAppState(null);
+                appState.activeStaff = null;
+                appState.adminAuthenticated = false;
+                persistSession();
+                showToast('Cafe deleted completely!', 'success');
+                refreshAllWorkspacesList();
+            } catch (err) {
+                showToast(err.message || 'Failed deleting cafe', 'error');
             }
         };
 
@@ -1743,6 +1766,11 @@
         };
 
         window.logoutStaffShift = function() {
+            const staffBadge = document.getElementById('active-staff-badge');
+            if (staffBadge) {
+                staffBadge.classList.add('hidden');
+                staffBadge.classList.remove('flex');
+            }
             if (appState.activeStaff) {
                 const count = getStaffTodayOrderCount(appState.activeStaff.id);
                 const msg = appState.lang === 'ar'
@@ -1753,7 +1781,9 @@
             appState.activeStaff = null;
             appState.adminAuthenticated = false;
             persistSession();
-            navigateToRoute('portal');
+            appState.currentRoute = 'portal';
+            safeUpdateUrl(WORKSPACE_ID, ROUTE_TOKENS.portal);
+            applyRouteView();
         };
 
         // =========================================================
