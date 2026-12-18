@@ -935,7 +935,7 @@
             const s = appState.staff.find((x) => String(x.username || '').toLowerCase() === u && x.password === p);
             if (!s) return showAuthMsg('Invalid credentials.');
             if (!s.approved) return showAuthMsg('Pending admin approval.');
-            appState.activeStaff = { id: s.id, name: s.name, username: s.username, role: s.role };
+            appState.activeStaff = { id: s.id, name: s.name, username: s.username, role: s.role, shiftStartedAt: new Date().toISOString() };
             persistSession();
             navigateToRoute(dest === 'auto' ? (s.role === 'barista' ? 'orders' : 'waiter') : dest);
         };
@@ -955,26 +955,48 @@
         };
 
         // END SHIFT & REPORTS
-        window.logoutStaffShift = function() {
+        function getOrdersForStaffShift(st) {
+            if (!st) return [];
+            const today = getTodayDateKey();
+            const shiftStartMs = st.shiftStartedAt ? new Date(st.shiftStartedAt).getTime() : 0;
+            return appState.orders.filter((o) => {
+                const isMine = (st.role === 'barista')
+                    ? (o.readyById === st.id)
+                    : (o.handledById === st.id || o.createdById === st.id);
+                if (!isMine) return false;
+                const createdStr = String(o.createdAt || '');
+                if (shiftStartMs > 0 && createdStr) {
+                    return new Date(createdStr).getTime() >= shiftStartMs;
+                }
+                return createdStr.slice(0, 10) === today;
+            });
+        }
+
+        window.logoutStaffShift = async function() {
             try {
                 const st = appState.activeStaff;
                 if (st) {
                     const today = getTodayDateKey();
-                    const myOrders = appState.orders.filter((o) =>
-                        (o.handledById === st.id || o.createdById === st.id || o.readyById === st.id) &&
-                        String(o.createdAt || '').slice(0, 10) === today
-                    );
+                    const myOrders = getOrdersForStaffShift(st);
                     const totalAmount = myOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
-                    appState.shiftReports.unshift({
-                        id: `rep_${Date.now()}`, staffId: st.id, staffName: st.name, role: st.role, date: today,
+                    const reportObj = {
+                        id: `rep_${st.id}_${Date.now()}`,
+                        staffId: st.id,
+                        staffName: st.name,
+                        role: st.role,
+                        date: today,
+                        startedAt: st.shiftStartedAt || new Date().toISOString(),
                         endedAt: new Date().toISOString(),
-                        ordersCount: Math.max(myOrders.length, getStaffTodayOrderCount(st.id)),
+                        ordersCount: myOrders.length,
                         totalAmount,
                         orders: myOrders.map((o) => ({ id: o.id, tableNumber: o.tableNumber, total: Number(o.total) || 0, items: (o.items || []).map((i) => `${i.name} x${i.qty || 1}`).join(', ') }))
-                    });
-                    saveState().catch(() => {});
+                    };
+                    appState.shiftReports.unshift(reportObj);
+                    await pushAtomic('shiftReports', reportObj);
                     showToast(`Shift ended! Report sent to Admin`, 'success');
                 }
+            } catch (err) {
+                showToast('Could not sync report, please retry', 'error');
             } finally {
                 document.getElementById('active-staff-badge')?.classList.add('hidden');
                 appState.activeStaff = null; appState.adminAuthenticated = false; persistSession();
@@ -985,10 +1007,7 @@
         window.openMyShiftReportModal = function() {
             const st = appState.activeStaff; if (!st) return;
             const today = getTodayDateKey();
-            const myOrders = appState.orders.filter((o) =>
-                (o.handledById === st.id || o.createdById === st.id || o.readyById === st.id) &&
-                String(o.createdAt || '').slice(0, 10) === today
-            );
+            const myOrders = getOrdersForStaffShift(st);
             document.getElementById('my-shift-report-sub').textContent = `${st.name} (${st.role}) • ${today}`;
             document.getElementById('my-shift-report-total').textContent = `${myOrders.reduce((s, o) => s + (Number(o.total) || 0), 0)} EGP`;
             document.getElementById('my-shift-report-body').innerHTML = myOrders.length ? myOrders.map((o) => `
